@@ -100,3 +100,7 @@ The admin Users panel (`app/admin/users/`, `app/api/admin/users/`) creates app u
 ### Directory feed for Common Table (`app/api/directory/export/route.ts`)
 
 The one machine-to-machine route. Common Table (the ACM client database) keeps a copy of the active resources and pulls the whole list from here with `Authorization: Bearer <DIRECTORY_EXPORT_KEY>`. With the variable unset the route answers 404. It is read-only, sends only the fields in its `FIELDS` list (no internal notes, no editor ids), and accepts nothing from the caller: no client or user data ever comes into this app from Common Table. A new `resources` column that Common Table should see must be added to `FIELDS`.
+
+### Suggestions from Common Table (`app/api/directory/suggestions/route.ts`)
+
+The second machine-to-machine route, with the same key as the feed. Common Table posts a correction to a resource, which is filed as an ordinary flag (`resource_flags`, so it shows under Admin > Flags), or a new resource, which is added to `resources` archived (`is_active = FALSE`, `source = 'common_table'`, `import_key = 'common-table:<their id>'` so a repeat adds nothing) with a note saying it is not reviewed. Nothing is published until an admin makes it active. Both are filed under the account named by `DIRECTORY_SUGGESTIONS_USER` (an email of a user here); without it the route answers 503. Only resource details are accepted: nothing about a client.
