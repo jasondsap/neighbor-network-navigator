@@ -26,6 +26,7 @@ interface Row {
     address: string | null;
     is_active: boolean;
     updated_at: string;
+    last_updated_at: string | null;   // "last verified" date
 }
 
 const CATEGORIES = [
@@ -47,6 +48,9 @@ export default function AdminResourcesPage() {
     const [searchInput, setSearchInput] = useState('');
     const [category, setCategory] = useState('all');
     const [status, setStatus] = useState<'active' | 'archived' | 'all'>('active');
+    // Possibly stale = last verified 6+ months ago or never. Set by ?stale=1
+    // (the dashboard tile links here with it).
+    const [stale, setStale] = useState(searchParams?.get('stale') === '1');
     const [page, setPage] = useState(1);
     const [totalPages, setTotalPages] = useState(1);
     const [total, setTotal] = useState(0);
@@ -75,6 +79,7 @@ export default function AdminResourcesPage() {
             page: String(page),
             pageSize: '25',
         });
+        if (stale) params.set('stale', '1');
         try {
             const res = await fetch(`/api/admin/resources?${params}`);
             const data = await res.json();
@@ -91,7 +96,7 @@ export default function AdminResourcesPage() {
         } finally {
             setIsLoading(false);
         }
-    }, [q, category, status, page]);
+    }, [q, category, status, stale, page]);
 
     useEffect(() => { load(); }, [load]);
 
@@ -160,6 +165,7 @@ export default function AdminResourcesPage() {
                     <p className="text-sm text-gray-500">
                         {isLoading ? 'Loading...' : `${total} resource${total === 1 ? '' : 's'}`}
                         {status !== 'all' && ` (${status})`}
+                        {stale && ' • not verified in 6+ months, oldest first'}
                     </p>
                 </div>
                 <Link
@@ -210,6 +216,26 @@ export default function AdminResourcesPage() {
                             <option value="all">All</option>
                         </select>
                     </div>
+                    <div>
+                        <label className="block text-xs font-medium text-gray-600 mb-1">Last verified</label>
+                        <select
+                            value={stale ? 'stale' : 'all'}
+                            onChange={e => {
+                                const on = e.target.value === 'stale';
+                                setStale(on);
+                                setPage(1);
+                                // Keep the URL in step so refresh / back keep the filter
+                                const url = new URL(window.location.href);
+                                if (on) url.searchParams.set('stale', '1');
+                                else url.searchParams.delete('stale');
+                                router.replace(url.pathname + url.search);
+                            }}
+                            className="px-3 py-2 border border-gray-200 rounded-lg text-sm"
+                        >
+                            <option value="all">Any time</option>
+                            <option value="stale">Possibly stale (6+ months)</option>
+                        </select>
+                    </div>
                     <button
                         type="submit"
                         className="px-4 py-2 bg-[#2E4A8E] text-white rounded-lg font-medium text-sm hover:bg-[#243d73]"
@@ -233,17 +259,18 @@ export default function AdminResourcesPage() {
                             <Th>Organization</Th>
                             <Th>Category</Th>
                             <Th>Phone</Th>
+                            <Th className="w-36">Last verified</Th>
                             <Th className="w-32">Status</Th>
                             <Th className="w-48 text-right">Actions</Th>
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100">
                         {isLoading ? (
-                            <tr><td colSpan={5} className="text-center py-12">
+                            <tr><td colSpan={6} className="text-center py-12">
                                 <Loader2 className="w-6 h-6 animate-spin mx-auto text-gray-400" />
                             </td></tr>
                         ) : rows.length === 0 ? (
-                            <tr><td colSpan={5} className="text-center py-12 text-gray-500">
+                            <tr><td colSpan={6} className="text-center py-12 text-gray-500">
                                 No resources match these filters.
                             </td></tr>
                         ) : (
@@ -259,6 +286,11 @@ export default function AdminResourcesPage() {
                                     </Td>
                                     <Td>{r.phone || <span className="text-gray-300">—</span>}</Td>
                                     <Td>
+                                        {r.last_updated_at
+                                            ? <span className={isStale(r.last_updated_at) ? 'text-amber-700' : 'text-gray-700'}>{formatVerified(r.last_updated_at)}</span>
+                                            : <span className="text-amber-700 italic">Never</span>}
+                                    </Td>
+                                    <Td>
                                         {r.is_active ? (
                                             <span className="inline-flex items-center px-2 py-0.5 bg-green-100 text-green-700 rounded-full text-xs font-medium">
                                                 Active
@@ -271,7 +303,7 @@ export default function AdminResourcesPage() {
                                     </Td>
                                     <Td className="text-right">
                                         <Link
-                                            href={`/admin/resources/${r.id}`}
+                                            href={`/admin/resources/${r.id}${stale ? '?from=stale' : ''}`}
                                             className="inline-flex items-center gap-1 text-[#2E4A8E] hover:underline text-sm mr-4"
                                         >
                                             <Edit3 className="w-3.5 h-3.5" />
@@ -335,4 +367,17 @@ function Th({ children, className = '' }: { children: React.ReactNode; className
 }
 function Td({ children, className = '' }: { children: React.ReactNode; className?: string }) {
     return <td className={`px-4 py-3 ${className}`}>{children}</td>;
+}
+
+// Mirrors the server-side "possibly stale" rule (6+ months since last verified).
+function isStale(iso: string): boolean {
+    const cutoff = new Date();
+    cutoff.setMonth(cutoff.getMonth() - 6);
+    return new Date(iso) < cutoff;
+}
+// Date-only values are stored at UTC midnight; format in UTC so the day does not shift.
+function formatVerified(iso: string): string {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return iso;
+    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 }

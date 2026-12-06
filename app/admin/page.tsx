@@ -9,6 +9,7 @@
  */
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import {
     Package, Flag, History, AlertTriangle, Loader2, ChevronRight,
 } from 'lucide-react';
@@ -106,7 +107,8 @@ export default function AdminDashboard() {
                     label="Possibly Stale"
                     value={data.staleCount.toLocaleString()}
                     color="#6B7280"
-                    sublabel="Not updated in 6+ months"
+                    sublabel="Not verified in 6+ months — view list"
+                    href="/admin/resources?stale=1"
                 />
             </div>
 
@@ -200,15 +202,17 @@ function SummaryTile({
     value,
     color,
     sublabel,
+    href,
 }: {
     icon: React.ComponentType<{ className?: string; style?: React.CSSProperties }>;
     label: string;
     value: string;
     color: string;
     sublabel?: string;
+    href?: string;
 }) {
-    return (
-        <div className="bg-white rounded-xl border border-gray-200 p-5">
+    const body = (
+        <>
             <div className="flex items-center gap-3 mb-3">
                 <div
                     className="w-10 h-10 rounded-lg flex items-center justify-center"
@@ -222,8 +226,19 @@ function SummaryTile({
             </div>
             <p className="text-3xl font-bold text-gray-900">{value}</p>
             {sublabel && <p className="text-xs text-gray-500 mt-1">{sublabel}</p>}
-        </div>
+        </>
     );
+    if (href) {
+        return (
+            <Link
+                href={href}
+                className="block bg-white rounded-xl border border-gray-200 p-5 hover:border-[#2E4A8E] hover:shadow-sm transition focus:outline-none focus:ring-2 focus:ring-[#2E4A8E]"
+            >
+                {body}
+            </Link>
+        );
+    }
+    return <div className="bg-white rounded-xl border border-gray-200 p-5">{body}</div>;
 }
 
 function CategoryBar({

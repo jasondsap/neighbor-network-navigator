@@ -1,7 +1,9 @@
 /**
  * app/api/admin/resources/route.ts
  *
- * GET  /api/admin/resources   — paginated search (admins see archived too)
+ * GET  /api/admin/resources   — paginated search (admins see archived too).
+ *                               ?stale=1 limits to "possibly stale" resources
+ *                               (last verified 6+ months ago or never), oldest first.
  * POST /api/admin/resources   — create a new resource
  */
 
@@ -38,7 +40,8 @@ export async function GET(request: NextRequest) {
     const q           = (sp.get('q')           || '').trim();
     const category    = sp.get('category')     || 'all';
     const status      = sp.get('status')       || 'active';   // 'active' | 'archived' | 'all'
-    const page        = Math.max(1, parseInt(sp.get('page') || '1', 10));
+    const stale       = sp.get('stale') === '1';              // last verified 6+ months ago, or never
+    const page        = Math.max(1,parseInt(sp.get('page') || '1', 10));
     const pageSize    = Math.min(100, Math.max(10, parseInt(sp.get('pageSize') || '25', 10)));
     const offset      = (page - 1) * pageSize;
 
@@ -65,17 +68,27 @@ export async function GET(request: NextRequest) {
         p += 1;
     }
 
+    // "Possibly stale" — must match the staleCount definition in
+    // app/api/admin/dashboard/route.ts so the tile count and this list agree.
+    if (stale) {
+        clauses.push(`(last_updated_at IS NULL OR last_updated_at < NOW() - INTERVAL '6 months')`);
+    }
+
     const whereSql = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+    // Stale view lists the longest-unverified first (never-verified at the top).
+    const orderSql = stale
+        ? 'ORDER BY last_updated_at ASC NULLS FIRST, organization_name ASC'
+        : 'ORDER BY organization_name ASC';
 
     try {
         const rows = await (sql as any).query(
             `
                 SELECT
                     id, organization_name, program_name, category, subcategory,
-                    phone, address, is_active, updated_at
+                    phone, address, is_active, updated_at, last_updated_at
                 FROM resources
                 ${whereSql}
-                ORDER BY organization_name ASC
+                ${orderSql}
                 LIMIT $${p} OFFSET $${p + 1}
             `,
             [...params, pageSize, offset]

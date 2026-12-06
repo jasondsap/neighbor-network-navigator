@@ -9,7 +9,7 @@
  */
 
 import { useEffect, useState, useCallback } from 'react';
-import { useRouter, useParams } from 'next/navigation';
+import { useRouter, useParams, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, Loader2, Archive } from 'lucide-react';
 import {
@@ -30,6 +30,11 @@ export default function EditResourcePage() {
     const router = useRouter();
     const params = useParams();
     const id = params.id as string;
+    // Opened from the "possibly stale" list → return there, so admins can work down it.
+    const fromStale = useSearchParams()?.get('from') === 'stale';
+    const listHref = fromStale ? '/admin/resources?stale=1' : '/admin/resources';
+    const savedHref = (msg: string) =>
+        `/admin/resources?${fromStale ? 'stale=1&' : ''}saved=${encodeURIComponent(msg)}`;
 
     const [resource, setResource] = useState<Resource | null>(null);
     const [versions, setVersions] = useState<Version[]>([]);
@@ -85,11 +90,11 @@ export default function EditResourcePage() {
         return (
             <div>
                 <Link
-                    href="/admin/resources"
+                    href={listHref}
                     className="inline-flex items-center gap-1 text-sm text-[#2E4A8E] hover:underline mb-4"
                 >
                     <ArrowLeft className="w-4 h-4" />
-                    Back to resources
+                    {fromStale ? 'Back to possibly stale resources' : 'Back to resources'}
                 </Link>
                 <div className="p-4 bg-red-50 border border-red-200 rounded-xl text-red-800">
                     {loadError}
@@ -107,11 +112,11 @@ export default function EditResourcePage() {
         <div>
             <div className="mb-6">
                 <Link
-                    href="/admin/resources"
+                    href={listHref}
                     className="inline-flex items-center gap-1 text-sm text-[#2E4A8E] hover:underline mb-2"
                 >
                     <ArrowLeft className="w-4 h-4" />
-                    Back to resources
+                    {fromStale ? 'Back to possibly stale resources' : 'Back to resources'}
                 </Link>
                 <div className="flex items-center gap-3">
                     <h2 className="text-2xl font-bold text-gray-900">
@@ -134,7 +139,7 @@ export default function EditResourcePage() {
                     <ResourceForm
                         mode="edit"
                         initial={formData as ResourceFormData}
-                        onCancel={() => router.push('/admin/resources')}
+                        onCancel={() => router.push(listHref)}
                         onSubmit={async payload => {
                             const res = await fetch(`/api/admin/resources/${id}`, {
                                 method: 'PUT',
@@ -150,7 +155,7 @@ export default function EditResourcePage() {
                                 };
                             }
                             // Success → bounce to list with a flash message keyed to this resource
-                            router.push(`/admin/resources?saved=${encodeURIComponent(orgName)}`);
+                            router.push(savedHref(orgName));
                             return { success: true as const };
                         }}
                     />
@@ -161,7 +166,7 @@ export default function EditResourcePage() {
                     onRollbackComplete={(rolledBackTo) => {
                         // After rollback, mirror the save flow — go back to list with a toast
                         const msg = `${orgName} rolled back to version ${rolledBackTo.version_number}`;
-                        router.push(`/admin/resources?saved=${encodeURIComponent(msg)}`);
+                        router.push(savedHref(msg));
                     }}
                 />
             </div>
