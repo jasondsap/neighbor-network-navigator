@@ -45,6 +45,8 @@ export default function AdminUsersPage() {
 
     const [search, setSearch] = useState('');
     const [roleFilter, setRoleFilter] = useState<'all' | 'admin' | 'navigator'>('all');
+    const [loginFilter, setLoginFilter] = useState<LoginFilter>('all');
+    const [sortBy, setSortBy] = useState<SortBy>('default');
 
     const [showCreate, setShowCreate] = useState(false);
     const [saving, setSaving] = useState(false);
@@ -174,8 +176,22 @@ export default function AdminUsersPage() {
         const matchRole = roleFilter === 'all' || u.role === roleFilter;
         const hay = `${u.first_name || ''} ${u.last_name || ''} ${u.email}`.toLowerCase();
         const matchSearch = !search || hay.includes(search.toLowerCase());
-        return matchRole && matchSearch;
+        return matchRole && matchSearch && matchesLoginFilter(u.last_login_at, loginFilter);
     });
+
+    // 'default' keeps the server order (admins first, then by name).
+    if (sortBy !== 'default') {
+        const newest = sortBy === 'login_newest';
+        filtered.sort((a, b) => {
+            const at = a.last_login_at ? new Date(a.last_login_at).getTime() : null;
+            const bt = b.last_login_at ? new Date(b.last_login_at).getTime() : null;
+            if (at === bt) return 0;
+            // Never signed in: last when newest-first, first when oldest-first.
+            if (at === null) return newest ? 1 : -1;
+            if (bt === null) return newest ? -1 : 1;
+            return newest ? bt - at : at - bt;
+        });
+    }
 
     const adminCount = users.filter(u => u.role === 'admin').length;
 
@@ -298,6 +314,33 @@ export default function AdminUsersPage() {
                         <option value="navigator">Users</option>
                     </select>
                 </div>
+                <div>
+                    <label className="block text-xs font-medium text-gray-600 mb-1">Last login</label>
+                    <select
+                        value={loginFilter}
+                        onChange={e => setLoginFilter(e.target.value as LoginFilter)}
+                        className="px-3 py-2 border border-gray-200 rounded-lg text-sm"
+                    >
+                        <option value="all">Any time</option>
+                        <option value="7d">Within 7 days</option>
+                        <option value="30d">Within 30 days</option>
+                        <option value="inactive30">Not in 30+ days</option>
+                        <option value="inactive90">Not in 90+ days</option>
+                        <option value="never">Never signed in</option>
+                    </select>
+                </div>
+                <div>
+                    <label className="block text-xs font-medium text-gray-600 mb-1">Sort by</label>
+                    <select
+                        value={sortBy}
+                        onChange={e => setSortBy(e.target.value as SortBy)}
+                        className="px-3 py-2 border border-gray-200 rounded-lg text-sm"
+                    >
+                        <option value="default">Group, then name</option>
+                        <option value="login_newest">Last login — most recent</option>
+                        <option value="login_oldest">Last login — least recent</option>
+                    </select>
+                </div>
             </div>
 
             {/* Table */}
@@ -307,7 +350,7 @@ export default function AdminUsersPage() {
                         <tr>
                             <Th>User</Th>
                             <Th className="w-40">Group</Th>
-                            <Th className="w-44">Login</Th>
+                            <Th className="w-48">Last login</Th>
                             <Th className="w-44 text-right">Actions</Th>
                         </tr>
                     </thead>
@@ -372,11 +415,14 @@ export default function AdminUsersPage() {
                                         </Td>
                                         <Td>
                                             {u.has_login ? (
-                                                <span className="text-xs text-gray-600">
-                                                    {u.last_login_at
-                                                        ? `Last login ${formatRelative(u.last_login_at)}`
-                                                        : 'Never signed in'}
-                                                </span>
+                                                u.last_login_at ? (
+                                                    <div title={new Date(u.last_login_at).toLocaleString()}>
+                                                        <div className="text-sm text-gray-800">{formatDate(u.last_login_at)}</div>
+                                                        <div className="text-xs text-gray-500">{formatRelative(u.last_login_at)}</div>
+                                                    </div>
+                                                ) : (
+                                                    <span className="text-xs text-gray-400 italic">Never signed in</span>
+                                                )
                                             ) : (
                                                 <span className="inline-flex items-center gap-1 text-xs text-amber-600">
                                                     <AlertCircle className="w-3 h-3" /> No login
@@ -455,15 +501,38 @@ function Td({ children, className = '' }: { children: React.ReactNode; className
     return <td className={`px-4 py-3 align-middle ${className}`}>{children}</td>;
 }
 
+type LoginFilter = 'all' | '7d' | '30d' | 'inactive30' | 'inactive90' | 'never';
+type SortBy = 'default' | 'login_newest' | 'login_oldest';
+
+const DAY_MS = 86_400_000;
+
+// "Not in N+ days" includes users who have never signed in.
+function matchesLoginFilter(lastLoginAt: string | null, filter: LoginFilter): boolean {
+    if (filter === 'all') return true;
+    if (filter === 'never') return !lastLoginAt;
+    const age = lastLoginAt ? Date.now() - new Date(lastLoginAt).getTime() : null;
+    switch (filter) {
+        case '7d':         return age !== null && age <= 7 * DAY_MS;
+        case '30d':        return age !== null && age <= 30 * DAY_MS;
+        case 'inactive30': return age === null || age > 30 * DAY_MS;
+        case 'inactive90': return age === null || age > 90 * DAY_MS;
+    }
+}
+
+function formatDate(iso: string): string {
+    return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
 function formatRelative(iso: string): string {
-    const d = new Date(iso);
-    const diff = Date.now() - d.getTime();
+    const diff = Date.now() - new Date(iso).getTime();
     const mins = Math.floor(diff / 60_000);
     if (mins < 1) return 'just now';
     if (mins < 60) return `${mins}m ago`;
     const hrs = Math.floor(mins / 60);
     if (hrs < 24) return `${hrs}h ago`;
     const days = Math.floor(hrs / 24);
-    if (days < 7) return `${days}d ago`;
-    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    if (days < 30) return `${days}d ago`;
+    const months = Math.floor(days / 30);
+    if (months < 12) return `${months}mo ago`;
+    return `${Math.floor(days / 365)}y ago`;
 }
