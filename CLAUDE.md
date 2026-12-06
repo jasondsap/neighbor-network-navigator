@@ -96,3 +96,7 @@ The admin Users panel (`app/admin/users/`, `app/api/admin/users/`) creates app u
 - API route files open with a block comment documenting the endpoint's purpose, params, and response shape — keep this when adding routes.
 - Brand colors appear as hard-coded hex throughout (Blue `#2E4A8E`, Gold `#E8B84A`, Red `#8B2332`, Teal `#2A8B8B`); status colors live alongside their status definitions in the lib files.
 - Dynamic route params are async in Next 15: `{ params }: { params: Promise<{ id: string }> }` then `await params`.
+
+### Directory feed for Common Table (`app/api/directory/export/route.ts`)
+
+The one machine-to-machine route. Common Table (the ACM client database) keeps a copy of the active resources and pulls the whole list from here with `Authorization: Bearer <DIRECTORY_EXPORT_KEY>`. With the variable unset the route answers 404. It is read-only, sends only the fields in its `FIELDS` list (no internal notes, no editor ids), and accepts nothing from the caller: no client or user data ever comes into this app from Common Table. A new `resources` column that Common Table should see must be added to `FIELDS`.
